@@ -55,6 +55,7 @@ sequenceDiagram
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r infra\requirements.txt
+python scripts\build_lambda_layer.py
 
 # 2. Pruebas unitarias de Python Lambdas (handlers, HMAC, webhooks, QR SVG)
 py -m unittest discover -s backend/tests -v

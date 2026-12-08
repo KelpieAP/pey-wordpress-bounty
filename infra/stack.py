@@ -1,6 +1,7 @@
 from pathlib import Path
 from aws_cdk import (
     CfnOutput,
+    CfnParameter,
     Duration,
     RemovalPolicy,
     Stack,
@@ -16,12 +17,38 @@ class PeyWordPressBountyStack(Stack):
     """
     Infraestructura 100% AWS CDK para el WordPress / WooCommerce Bounty de pey:
     - 3 tablas DynamoDB (órdenes + GSI PeyRefIndex, idempotencia webhooks y tiendas conectadas).
+    - Lambda Layer puro Python (`segno`) para generación local de QR en <svg>.
     - 4 AWS Lambdas en Python 3.12 (health, creación de cobros firmados, consulta y webhook pey) con LogGroup de 1 mes.
     - API Gateway REST API con CORS, throttling y CfnOutputs listos para configurar WordPress.
     """
 
     def __init__(self, scope: Construct, construct_id: str, **kwargs) -> None:
         super().__init__(scope, construct_id, **kwargs)
+
+        pey_api_key_param = CfnParameter(
+            self,
+            "PeyApiKey",
+            type="String",
+            default=self.node.try_get_context("peyApiKey") or "",
+            no_echo=True,
+            description="Llave sk_live_ de pey para cobros CoDi en producción",
+        )
+        pey_webhook_secret_param = CfnParameter(
+            self,
+            "PeyWebhookSecret",
+            type="String",
+            default=self.node.try_get_context("peyWebhookSecret") or "",
+            no_echo=True,
+            description="Secreto whsec_ de Standard Webhooks de pey",
+        )
+        wp_callback_secret_param = CfnParameter(
+            self,
+            "WpCallbackSecret",
+            type="String",
+            default=self.node.try_get_context("wpCallbackSecret") or "",
+            no_echo=True,
+            description="Secreto compartido HMAC-SHA256 entre WordPress y API Gateway",
+        )
 
         orders_table = dynamodb.Table(
             self,
@@ -66,19 +93,29 @@ class PeyWordPressBountyStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
 
-        lambda_src = str(Path(__file__).resolve().parent.parent / "backend" / "lambdas")
+        root_dir = Path(__file__).resolve().parent.parent
+        lambda_src = str(root_dir / "backend" / "lambdas")
+        layer_dir = str(root_dir / "backend" / "layer")
+
+        segno_layer = _lambda.LayerVersion(
+            self,
+            "SegnoQrLayer",
+            code=_lambda.Code.from_asset(layer_dir),
+            compatible_runtimes=[_lambda.Runtime.PYTHON_3_12],
+            description="Pure-Python segno library for inline SVG CoDi QR rendering",
+        )
 
         common_env = {
             "ORDERS_TABLE": orders_table.table_name,
             "WEBHOOKS_TABLE": webhooks_table.table_name,
             "STORES_TABLE": stores_table.table_name,
             "PEY_BASE_URL": "https://api.pey.mx",
-            "PEY_API_KEY": self.node.try_get_context("peyApiKey") or "",
-            "PEY_WEBHOOK_SECRET": self.node.try_get_context("peyWebhookSecret") or "",
-            "WP_CALLBACK_SECRET": self.node.try_get_context("wpCallbackSecret") or "change-me-wp-secret",
+            "PEY_API_KEY": pey_api_key_param.value_as_string,
+            "PEY_WEBHOOK_SECRET": pey_webhook_secret_param.value_as_string,
+            "WP_CALLBACK_SECRET": wp_callback_secret_param.value_as_string,
         }
 
-        def make_lambda(logical_id: str, handler_name: str) -> _lambda.Function:
+        def make_lambda(logical_id: str, handler_name: str, layers=None) -> _lambda.Function:
             log_group = logs.LogGroup(
                 self,
                 f"{logical_id}LogGroup",
@@ -91,6 +128,7 @@ class PeyWordPressBountyStack(Stack):
                 runtime=_lambda.Runtime.PYTHON_3_12,
                 handler=handler_name,
                 code=_lambda.Code.from_asset(lambda_src),
+                layers=layers or [],
                 timeout=Duration.seconds(15),
                 memory_size=256,
                 log_group=log_group,
@@ -98,7 +136,9 @@ class PeyWordPressBountyStack(Stack):
             )
 
         health_fn = make_lambda("HealthFunction", "handlers.health_check")
-        create_charge_fn = make_lambda("CreateChargeFunction", "handlers.create_charge")
+        create_charge_fn = make_lambda(
+            "CreateChargeFunction", "handlers.create_charge", layers=[segno_layer]
+        )
         get_status_fn = make_lambda("GetStatusFunction", "handlers.get_charge_status")
         webhook_fn = make_lambda("PeyWebhookFunction", "handlers.handle_pey_webhook")
 

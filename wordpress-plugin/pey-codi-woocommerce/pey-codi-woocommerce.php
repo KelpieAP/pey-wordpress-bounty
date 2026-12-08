@@ -79,6 +79,57 @@ function pey_codi_kses_svg(string $svg): string
 
 add_action('init', ['Pey_CoDi_Shortcode', 'register']);
 
+/**
+ * Standalone Settings -> pey CoDi® page so WordPress sites without WooCommerce can use [pey_codi_pay].
+ */
+add_action('admin_menu', function () {
+    add_options_page(
+        'pey CoDi® (AWS Lambda)',
+        'pey CoDi®',
+        'manage_options',
+        'pey-codi-settings',
+        function () {
+            if (!current_user_can('manage_options')) {
+                return;
+            }
+            if (isset($_POST['pey_codi_save_standalone']) && check_admin_referer('pey_codi_standalone_nonce')) {
+                $next = [
+                    'api_base_url'    => esc_url_raw(trim((string) ($_POST['api_base_url'] ?? ''))),
+                    'callback_secret' => sanitize_text_field((string) ($_POST['callback_secret'] ?? '')),
+                    'demo_mode'       => !empty($_POST['demo_mode']) ? 'yes' : 'no',
+                ];
+                update_option('pey_codi_standalone_settings', $next);
+                echo '<div class="notice notice-success"><p>Configuración de pey CoDi® guardada.</p></div>';
+            }
+            $s = pey_codi_get_settings();
+            ?>
+            <div class="wrap">
+                <h1>pey CoDi® para WordPress (Shortcode <code>[pey_codi_pay]</code>)</h1>
+                <p>Si usas WooCommerce, también puedes configurar estos mismos valores en <strong>WooCommerce → Ajustes → Pagos</strong>.</p>
+                <form method="post">
+                    <?php wp_nonce_field('pey_codi_standalone_nonce'); ?>
+                    <table class="form-table">
+                        <tr>
+                            <th><label for="pey_api_base_url">URL API Gateway (AWS CDK)</label></th>
+                            <td><input id="pey_api_base_url" name="api_base_url" type="url" class="regular-text" value="<?php echo esc_attr((string) ($s['api_base_url'] ?? '')); ?>" /></td>
+                        </tr>
+                        <tr>
+                            <th><label for="pey_callback_secret">Secreto HMAC (WP_CALLBACK_SECRET)</label></th>
+                            <td><input id="pey_callback_secret" name="callback_secret" type="password" class="regular-text" value="<?php echo esc_attr((string) ($s['callback_secret'] ?? '')); ?>" /></td>
+                        </tr>
+                        <tr>
+                            <th>Modo Demo ($0.01 MXN)</th>
+                            <td><label><input type="checkbox" name="demo_mode" value="1" <?php checked(($s['demo_mode'] ?? 'no') === 'yes'); ?> /> Cobrar $0.01 MXN para pruebas</label></td>
+                        </tr>
+                    </table>
+                    <p><button type="submit" name="pey_codi_save_standalone" class="button button-primary">Guardar cambios</button></p>
+                </form>
+            </div>
+            <?php
+        }
+    );
+});
+
 add_action('before_woocommerce_init', function () {
     if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {
         \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', __FILE__, true);
@@ -208,11 +259,8 @@ add_action('rest_api_init', function () {
                 return new \WP_REST_Response(['ok' => false, 'error' => 'Invalid JSON'], 400);
             }
 
-            ksort($data);
-            $canonical = wp_json_encode($data, JSON_UNESCAPED_SLASHES);
-            $expected  = hash_hmac('sha256', (string) $canonical, $secret);
-
-            if (!$sig || (!hash_equals($expected, $sig) && !hash_equals(hash_hmac('sha256', $raw_body, $secret), $sig))) {
+            $expected = hash_hmac('sha256', $raw_body, $secret);
+            if (!$sig || !hash_equals($expected, $sig)) {
                 return new \WP_REST_Response(['ok' => false, 'error' => 'Invalid callback signature'], 401);
             }
 
@@ -302,6 +350,43 @@ add_action('rest_api_init', function () {
             }
 
             return new \WP_REST_Response(is_array($data) ? $data : ['status' => 'UNKNOWN'], 200);
+        },
+    ]);
+
+    // 3b. Customer thank-you page sync verified by WooCommerce order_key (helps localhost/firewalled stores)
+    register_rest_route('pey-codi/v1', '/sync-order/(?P<id>\d+)', [
+        'methods'             => 'POST',
+        'permission_callback' => '__return_true',
+        'callback'            => function (\WP_REST_Request $request) {
+            if (!function_exists('wc_get_order')) {
+                return new \WP_REST_Response(['error' => 'WooCommerce not active'], 400);
+            }
+            $order = wc_get_order(absint($request['id']));
+            $key   = sanitize_text_field((string) ($request->get_param('key') ?? ''));
+            if (!$order || !$key || !hash_equals((string) $order->get_order_key(), $key)) {
+                return new \WP_REST_Response(['error' => 'Invalid order key'], 403);
+            }
+            $order_ref = (string) $order->get_meta('_pey_order_ref');
+            $settings  = pey_codi_get_settings();
+            $api_base  = rtrim((string) ($settings['api_base_url'] ?? ''), '/');
+            if (!$api_base || !$order_ref) {
+                return new \WP_REST_Response(['error' => 'Falta API URL u orderRef'], 400);
+            }
+
+            $resp = wp_remote_get($api_base . '/charges/' . rawurlencode($order_ref), ['timeout' => 10]);
+            if (is_wp_error($resp)) {
+                return new \WP_REST_Response(['error' => $resp->get_error_message()], 502);
+            }
+            $data = json_decode(wp_remote_retrieve_body($resp), true);
+            if (is_array($data) && strtoupper((string) ($data['status'] ?? '')) === 'PAID' && !$order->is_paid()) {
+                $pey_ref = sanitize_text_field((string) ($data['peyRef'] ?? ''));
+                $order->payment_complete($pey_ref);
+                $order->add_order_note('Pago CoDi® sincronizado al instante desde la página de confirmación.');
+                $order->update_meta_data('_pey_codi_status', 'PAID');
+                $order->save();
+            }
+
+            return new \WP_REST_Response(['ok' => true, 'paid' => $order->is_paid(), 'status' => $data['status'] ?? 'PENDING'], 200);
         },
     ]);
 

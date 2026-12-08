@@ -228,7 +228,9 @@ class WC_Gateway_Pey_CoDi extends WC_Payment_Gateway
             true
         );
 
-        echo '<div id="pey-codi-payment-box" data-api-base="' . esc_attr($this->api_base_url) . '" data-order-ref="' . esc_attr($order_ref) . '" style="padding:20px;border-radius:12px;border:1px solid #cbd5e1;background:#ffffff;margin:16px 0;text-align:center;">';
+        $sync_url = esc_url_raw(rest_url('pey-codi/v1/sync-order/' . $order->get_id() . '?key=' . rawurlencode((string) $order->get_order_key())));
+
+        echo '<div id="pey-codi-payment-box" data-api-base="' . esc_attr($this->api_base_url) . '" data-order-ref="' . esc_attr($order_ref) . '" data-sync-url="' . esc_attr($sync_url) . '" style="padding:20px;border-radius:12px;border:1px solid #cbd5e1;background:#ffffff;margin:16px 0;text-align:center;">';
         echo '<h3 style="margin:0 0 8px;">Completa tu pago con CoDi® ($' . esc_html(number_format((float) $charged_mxn, 2)) . ' MXN)</h3>';
 
         if ($method === 'qr') {

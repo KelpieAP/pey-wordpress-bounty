@@ -65,9 +65,13 @@ class TestPeyWordPressBountyStack(unittest.TestCase):
             },
         )
 
-    def test_python_lambdas_and_log_retention(self):
+    def test_python_lambdas_layer_and_parameters(self):
         self.template.resource_count_is("AWS::Lambda::Function", 4)
+        self.template.resource_count_is("AWS::Lambda::LayerVersion", 1)
         self.template.resource_count_is("AWS::Logs::LogGroup", 4)
+
+        for param_name in ("PeyApiKey", "PeyWebhookSecret", "WpCallbackSecret"):
+            self.template.has_parameter(param_name, {"NoEcho": True})
 
         for handler in (
             "handlers.health_check",
