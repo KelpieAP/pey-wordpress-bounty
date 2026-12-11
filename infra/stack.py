@@ -172,6 +172,11 @@ class PeyWordPressBountyStack(Stack):
             ),
         )
 
+        api.root.add_method("GET", apigw.LambdaIntegration(health_fn))
+
+        demo_res = api.root.add_resource("demo")
+        demo_res.add_resource("charge").add_method("POST", apigw.LambdaIntegration(create_charge_fn))
+
         health_res = api.root.add_resource("health")
         health_res.add_method("GET", apigw.LambdaIntegration(health_fn))
 

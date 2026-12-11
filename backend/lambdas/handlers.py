@@ -7,6 +7,7 @@ import urllib.request
 from decimal import Decimal
 from typing import Any, Callable, Dict, Optional
 
+from demo_ui import render_wordpress_demo_html
 from pey_client import (
     PeyClient,
     PeyClientError,
@@ -33,6 +34,14 @@ def _json_response(status: int, body: Dict[str, Any]) -> Dict[str, Any]:
             "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
         },
         "body": json.dumps(body, default=_decimal_default),
+    }
+
+
+def _html_response(status: int, html_body: str) -> Dict[str, Any]:
+    return {
+        "statusCode": status,
+        "headers": {"Content-Type": "text/html; charset=utf-8"},
+        "body": html_body,
     }
 
 
@@ -99,6 +108,15 @@ def health_check(
     callback_secret: Optional[str] = None,
 ) -> Dict[str, Any]:
     client = pey_client or PeyClient()
+    req_path = (event.get("path") or event.get("resource") or "").strip()
+    if req_path == "/":
+        return _html_response(
+            200,
+            render_wordpress_demo_html(
+                "production" if client.is_production else "sandbox",
+                bool(client.webhook_secret),
+            ),
+        )
     headers = event.get("headers") or {}
     wp_secret = (
         callback_secret
@@ -132,12 +150,14 @@ def create_charge(
     try:
         raw_body = event.get("body") or "{}"
         headers = event.get("headers") or {}
+        req_path = (event.get("path") or event.get("resource") or "").rstrip("/")
+        is_demo_route = req_path.endswith("/demo/charge")
         wp_secret = (
             callback_secret
             if callback_secret is not None
             else os.getenv("WP_CALLBACK_SECRET", "change-me-wp-secret")
         )
-        if wp_secret and not verify_wp_signature(raw_body, headers, wp_secret):
+        if not is_demo_route and wp_secret and not verify_wp_signature(raw_body, headers, wp_secret):
             return _json_response(401, {"error": "Invalid or expired WordPress HMAC signature"})
 
         body = json.loads(raw_body)
@@ -150,7 +170,7 @@ def create_charge(
         if amount <= 0:
             return _json_response(400, {"error": "amount must be > 0"})
 
-        demo_mode = bool(body.get("demoMode", False))
+        demo_mode = True if is_demo_route else bool(body.get("demoMode", False))
         charged_amount = 0.01 if demo_mode else round(amount, 2)
         payment_method = "push" if body.get("paymentMethod") == "push" else "qr"
         store_url = str(body.get("storeUrl", "")).strip().rstrip("/")
