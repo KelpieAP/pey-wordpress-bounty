@@ -236,7 +236,8 @@ class WC_Gateway_Pey_CoDi extends WC_Payment_Gateway
         if ($method === 'qr') {
             echo '<p>Escanea este código QR desde tu app bancaria mexicana (generado localmente sin terceros):</p>';
             if ($qr_svg !== '') {
-                echo '<div style="display:inline-block;padding:10px;border:2px solid #0f172a;border-radius:12px;background:#ffffff;">' . pey_codi_kses_svg($qr_svg) . '</div>';
+                echo '<style>#pey-codi-payment-box svg{display:block;width:100%;height:auto;}</style>';
+                echo '<div style="display:inline-block;width:240px;max-width:100%;padding:12px;border:2px solid #0f172a;border-radius:12px;background:#ffffff;">' . pey_codi_kses_svg($qr_svg) . '</div>';
             } elseif ($qr_string !== '') {
                 echo '<pre style="max-width:340px;margin:10px auto;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;overflow:auto;font-size:11px;">' . esc_html($qr_string) . '</pre>';
             }

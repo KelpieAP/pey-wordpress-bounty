@@ -65,6 +65,7 @@ function pey_codi_kses_svg(string $svg): string
             'fill'         => true,
             'stroke'       => true,
             'stroke-width' => true,
+            'transform'    => true,
             'class'        => true,
         ],
         'rect' => [
