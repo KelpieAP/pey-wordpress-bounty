@@ -2,6 +2,9 @@
 
 Pasarela de pago **CoDi® ($0 comisión)** para **WordPress y WooCommerce** respaldada 100% por el stack requerido para los bounties de **pey** en Hackatón México 2026: **AWS CDK + AWS Lambda (Python 3.12) + API Gateway + DynamoDB**.
 
+- **Video Demo (YouTube):** https://youtu.be/AEXcW7Mq4J8
+- **Demo en vivo (AWS):** https://43vg4hykh2.execute-api.us-east-1.amazonaws.com/prod/
+
 ## Características principales
 
 - **100% Serverless en AWS:**
