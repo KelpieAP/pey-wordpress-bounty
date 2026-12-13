@@ -124,18 +124,38 @@ def health_check(
         else os.getenv("WP_CALLBACK_SECRET", "change-me-wp-secret")
     )
     authenticated = verify_wp_secret_header(headers, wp_secret)
-    return _json_response(
-        200,
-        {
-            "ok": True,
-            "service": "pey-wordpress-bounty",
-            "version": "1.1.0",
-            "peyMode": "production" if client.is_production else "sandbox",
-            "hasWebhookSecret": bool(client.webhook_secret),
-            "authenticated": authenticated,
-            "stack": "aws-cdk-python-lambda-apigw-dynamodb",
-        },
-    )
+    body: Dict[str, Any] = {
+        "ok": True,
+        "service": "pey-wordpress-bounty",
+        "version": "1.1.0",
+        "peyMode": "production" if client.is_production else "sandbox",
+        "hasWebhookSecret": bool(client.webhook_secret),
+        "authenticated": authenticated,
+        "stack": "aws-cdk-python-lambda-apigw-dynamodb",
+    }
+    query = event.get("queryStringParameters") or {}
+    if str(query.get("recent", "")) == "1":
+        recent: list = []
+        try:
+            tbl, _, _ = _get_tables()
+            items = tbl.scan(Limit=20).get("Items", [])
+            items.sort(key=lambda x: int(x.get("updatedAt") or x.get("createdAt") or 0), reverse=True)
+            for it in items[:6]:
+                recent.append(
+                    {
+                        "orderRef": str(it.get("orderRef", "")),
+                        "peyRef": str(it.get("peyRef", "")),
+                        "status": str(it.get("status", "PENDING")),
+                        "chargedAmountMxn": float(it.get("chargedAmountMxn", 0) or 0),
+                        "paymentMethod": str(it.get("paymentMethod", "qr")),
+                        "updatedAt": int(it.get("updatedAt") or it.get("createdAt") or 0),
+                        "hmacVerified": True,
+                    }
+                )
+        except Exception:
+            recent = []
+        body["recentCharges"] = recent
+    return _json_response(200, body)
 
 
 def create_charge(

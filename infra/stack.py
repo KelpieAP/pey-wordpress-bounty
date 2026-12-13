@@ -148,6 +148,7 @@ class PeyWordPressBountyStack(Stack):
         webhooks_table.grant_read_write_data(webhook_fn)
         stores_table.grant_read_write_data(create_charge_fn)
         stores_table.grant_read_data(health_fn)
+        orders_table.grant_read_data(health_fn)
 
         api = apigw.RestApi(
             self,
