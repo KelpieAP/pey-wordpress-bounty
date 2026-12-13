@@ -72,6 +72,17 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
     .hero {{ padding: 26px 0 18px; }}
     .hero h1 {{ margin: 0 0 6px; font-size: 28px; letter-spacing: -0.02em; }}
     .hero p {{ margin: 0; color: var(--muted); font-size: 14px; max-width: 700px; }}
+    .judge-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 18px; }}
+    @media (max-width: 820px) {{ .judge-grid {{ grid-template-columns: 1fr; }} }}
+    .judge-card {{
+      display: block; text-decoration: none; color: inherit;
+      background: #fff; border: 1px solid var(--border); border-radius: 16px;
+      padding: 14px 16px; transition: border-color .15s ease, transform .15s ease;
+    }}
+    .judge-card:hover {{ border-color: var(--woo); transform: translateY(-1px); }}
+    .judge-tag {{ font-size: 11px; font-weight: 800; color: var(--woo); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }}
+    .judge-title {{ font-size: 14px; font-weight: 800; color: var(--ink); margin-bottom: 3px; }}
+    .judge-desc {{ font-size: 12px; color: var(--muted); }}
     .grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }}
     @media (max-width: 820px) {{ .grid {{ grid-template-columns: 1fr; }} }}
     .card {{
@@ -152,8 +163,10 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
       </div>
       <div class="actions">
         <span class="pill"><span class="dot"></span>$0.00 comisión bancaria</span>
+        <a class="btn-ghost" href="https://youtu.be/AEXcW7Mq4J8" target="_blank" rel="noreferrer">Video Demo</a>
+        <a class="btn-ghost" href="/prod/health" target="_blank" rel="noreferrer">Salud AWS</a>
         <button class="btn-ghost" type="button" onclick="resetDemo()">Reiniciar</button>
-        <a class="btn-ghost" href="https://github.com/KelpieAP/pey-wordpress-bounty/raw/main/dist/pey-codi-woocommerce.zip" target="_blank" rel="noreferrer">Descargar Plugin (.zip)</a>
+        <a class="btn-ghost" href="https://github.com/KelpieAP/pey-wordpress-bounty/releases/download/v1.1.0/pey-codi-woocommerce.zip" target="_blank" rel="noreferrer">Descargar Plugin v1.1.0 (.zip)</a>
         <a class="btn-dark" href="https://github.com/KelpieAP/pey-wordpress-bounty" target="_blank" rel="noreferrer">GitHub</a>
       </div>
     </div>
@@ -166,6 +179,24 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
         Demo interactiva desplegada con <strong>AWS CDK + Python 3.12 Lambdas + API Gateway + DynamoDB</strong>.
         Elige un pedido de prueba y genera un cobro real de <strong>$0.01 MXN</strong> con CoDi® vía <strong>pey</strong>.
       </p>
+    </section>
+
+    <section class="judge-grid" aria-label="Accesos en vivo para evaluadores">
+      <a class="judge-card" href="https://github.com/KelpieAP/pey-wordpress-bounty/releases/download/v1.1.0/pey-codi-woocommerce.zip" target="_blank" rel="noreferrer">
+        <div class="judge-tag">Release Oficial v1.1.0</div>
+        <div class="judge-title">Descargar Plugin (.zip) →</div>
+        <div class="judge-desc">Listo para instalar en WordPress: Checkout Clásico, Blocks, HPOS y shortcode [pey_codi_pay].</div>
+      </a>
+      <a class="judge-card" href="https://youtu.be/AEXcW7Mq4J8" target="_blank" rel="noreferrer">
+        <div class="judge-tag">Video Demo WooCommerce (1:37)</div>
+        <div class="judge-title">Ver flujo real en tienda →</div>
+        <div class="judge-desc">Checkout en WooCommerce, QR CoDi® de $0.01 MXN, escaneo Santander y panel WP-Admin.</div>
+      </a>
+      <a class="judge-card" href="/prod/health" target="_blank" rel="noreferrer">
+        <div class="judge-tag">Infraestructura Serverless</div>
+        <div class="judge-title">Verificar /prod/health →</div>
+        <div class="judge-desc">AWS CDK, API Gateway, Python 3.12 Lambdas, DynamoDB y webhooks firmados HMAC-SHA256.</div>
+      </a>
     </section>
 
     <div class="grid">

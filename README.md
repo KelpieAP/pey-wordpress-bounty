@@ -4,6 +4,8 @@ Pasarela de pago **CoDi® ($0 comisión)** para **WordPress y WooCommerce** resp
 
 - **Video Demo (YouTube):** https://youtu.be/AEXcW7Mq4J8
 - **Demo en vivo (AWS):** https://43vg4hykh2.execute-api.us-east-1.amazonaws.com/prod/
+- **Descargar Plugin (`v1.1.0 .zip`):** https://github.com/KelpieAP/pey-wordpress-bounty/releases/download/v1.1.0/pey-codi-woocommerce.zip
+- **Health Check AWS:** https://43vg4hykh2.execute-api.us-east-1.amazonaws.com/prod/health
 
 ## Características principales
 
