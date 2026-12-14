@@ -39,6 +39,9 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
       background: rgba(250,249,246,0.92); backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
     }}
+    @media (max-width: 768px) {{
+      header {{ position: static; }}
+    }}
     .nav {{
       max-width: 1020px; margin: 0 auto; padding: 12px 18px;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
@@ -272,6 +275,9 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
         <h2 style="margin:0;">Instala en WooCommerce en 60 segundos</h2>
         <button class="btn-ghost" type="button" onclick="copyAwsBase(this)">Copiar URL del backend AWS</button>
       </div>
+      <div style="margin-bottom:10px;font-size:11px;color:var(--muted);">
+        Endpoint API Gateway: <code id="awsUrlCode" style="background:#FAF9F6;border:1px solid var(--border);padding:2px 6px;border-radius:6px;"></code>
+      </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;font-size:12px;color:var(--muted);">
         <div style="background:#FAF9F6;border:1px solid var(--border);border-radius:12px;padding:10px;"><strong>1. Sube el plugin</strong><br/>Descarga <code>v1.1.0 .zip</code> e instálalo en Plugins → Añadir nuevo.</div>
         <div style="background:#FAF9F6;border:1px solid var(--border);border-radius:12px;padding:10px;"><strong>2. Pega la URL AWS</strong><br/>En WooCommerce → Pagos → CoDi® pega el endpoint de API Gateway.</div>
@@ -286,6 +292,16 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
       </div>
       <div id="ddbMonitor" style="font-size:12px;color:var(--muted);overflow-x:auto;">Cargando últimos registros desde DynamoDB...</div>
     </section>
+
+    <footer style="margin-top:26px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;line-height:1.5;">
+      <div>
+        Proyecto desarrollado para el <strong>Hackatón México 2026</strong> · Creado por <strong>Kelpie Alcalá</strong> ·
+        <a href="https://github.com/KelpieAP/pey-wordpress-bounty" target="_blank" rel="noreferrer" style="color:var(--woo);font-weight:700;">GitHub</a>
+      </div>
+      <div>
+        Aviso de Privacidad (LFPDPPP): Sin custodia de fondos; cobros directos cuenta-a-cuenta vía Banxico CoDi® / pey ($0.00 comisión). No es producto oficial de pey ni de Banco de México.
+      </div>
+    </footer>
   </main>
 
   <script>
@@ -309,13 +325,35 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
         `Comisión CoDi®: <strong style="color:#065F46;">$0.00 MXN</strong> vs Tarjeta (~4.06%): <strong style="color:#14211D;">$${{fee}} MXN</strong> ahorrados en este pedido.`;
     }}
 
+    const urlCodeEl = document.getElementById('awsUrlCode');
+    if (urlCodeEl) urlCodeEl.textContent = window.location.origin + API_BASE;
+
     function copyAwsBase(btn) {{
       const full = window.location.origin + API_BASE;
-      navigator.clipboard.writeText(full).then(() => {{
+      const done = () => {{
         const prev = btn.textContent;
-        btn.textContent = '¡URL copiada!';
-        setTimeout(() => btn.textContent = prev, 1500);
-      }});
+        btn.textContent = '✓ URL copiada';
+        setTimeout(() => btn.textContent = prev, 1800);
+      }};
+      if (navigator.clipboard && navigator.clipboard.writeText) {{
+        navigator.clipboard.writeText(full).then(done).catch(() => {{
+          const ta = document.createElement('textarea');
+          ta.value = full;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          done();
+        }});
+      }} else {{
+        const ta = document.createElement('textarea');
+        ta.value = full;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      }}
     }}
 
     async function loadRecent() {{
@@ -337,6 +375,67 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
       }}
     }}
     loadRecent();
+
+    let activeOrderRef = null;
+    let pollTicks = 0;
+
+    async function checkChargeNow(orderRef) {{
+      if (!orderRef) return;
+      try {{
+        const stRes = await fetch(API_BASE + '/charges/' + encodeURIComponent(orderRef));
+        const st = await stRes.json();
+        pollTicks += 1;
+        const tickEl = document.getElementById('pollTelemetry');
+        if (tickEl) {{
+          tickEl.textContent = `GET /charges/${{orderRef}} → HTTP ${{stRes.status}} (${{st.status || 'PENDING'}}) · Consulta #${{pollTicks}}`;
+        }}
+        if (st && st.status === 'PAID') {{
+          if (pollTimer) clearInterval(pollTimer);
+          setSteps('done', 'done', 'done');
+          loadRecent();
+          renderPaidState(st);
+        }}
+      }} catch (_) {{}}
+    }}
+
+    function renderPaidState(st) {{
+      const box = document.getElementById('resultBox');
+      box.className = 'paid-box';
+      const idempCount = Number(st.idempotencyBlocked || 0);
+      box.innerHTML = `
+        <div style="font-size:18px; font-weight:800; margin-bottom:6px;">¡Pedido pagado y confirmado por CoDi®!</div>
+        <div style="font-size:13px; margin-bottom:10px;">Orden conciliada automáticamente en DynamoDB con <strong>$0.00 comisión</strong>.</div>
+        <div class="meta" style="color:#14211D;">
+          <div><strong>orderRef:</strong> ${{st.orderRef}}</div>
+          <div><strong>peyRef:</strong> ${{st.peyRef || '-'}}</div>
+          <div><strong>Vía:</strong> ${{st.paidVia || 'webhook'}} · <strong>Anti-duplicados bloqueados:</strong> <span id="idempCount">${{idempCount}}</span></div>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+          <button type="button" class="btn-ghost" onclick="simulateWebhook('${{st.orderRef}}', this)">Probar Idempotencia (${{idempCount}})</button>
+        </div>`;
+    }}
+
+    async function simulateWebhook(orderRef, btnEl) {{
+      if (btnEl) btnEl.disabled = true;
+      try {{
+        const res = await fetch(API_BASE + '/demo/charge', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ action: 'simulate_webhook', orderRef }})
+        }});
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Error simulando webhook');
+        setSteps('done', 'done', 'done');
+        loadRecent();
+        renderPaidState(d.order);
+        const tickEl = document.getElementById('pollTelemetry');
+        if (tickEl) tickEl.textContent = d.message || 'Webhook conciliado ✓';
+      }} catch (e) {{
+        alert(e.message || 'Error');
+      }} finally {{
+        if (btnEl) btnEl.disabled = false;
+      }}
+    }}
 
     function setMethod(m) {{
       method = m;
@@ -392,6 +491,67 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
 
         setSteps('done', 'active', '');
         loadRecent();
+
+    let activeOrderRef = null;
+    let pollTicks = 0;
+
+    async function checkChargeNow(orderRef) {{
+      if (!orderRef) return;
+      try {{
+        const stRes = await fetch(API_BASE + '/charges/' + encodeURIComponent(orderRef));
+        const st = await stRes.json();
+        pollTicks += 1;
+        const tickEl = document.getElementById('pollTelemetry');
+        if (tickEl) {{
+          tickEl.textContent = `GET /charges/${{orderRef}} → HTTP ${{stRes.status}} (${{st.status || 'PENDING'}}) · Consulta #${{pollTicks}}`;
+        }}
+        if (st && st.status === 'PAID') {{
+          if (pollTimer) clearInterval(pollTimer);
+          setSteps('done', 'done', 'done');
+          loadRecent();
+          renderPaidState(st);
+        }}
+      }} catch (_) {{}}
+    }}
+
+    function renderPaidState(st) {{
+      const box = document.getElementById('resultBox');
+      box.className = 'paid-box';
+      const idempCount = Number(st.idempotencyBlocked || 0);
+      box.innerHTML = `
+        <div style="font-size:18px; font-weight:800; margin-bottom:6px;">¡Pedido pagado y confirmado por CoDi®!</div>
+        <div style="font-size:13px; margin-bottom:10px;">Orden conciliada automáticamente en DynamoDB con <strong>$0.00 comisión</strong>.</div>
+        <div class="meta" style="color:#14211D;">
+          <div><strong>orderRef:</strong> ${{st.orderRef}}</div>
+          <div><strong>peyRef:</strong> ${{st.peyRef || '-'}}</div>
+          <div><strong>Vía:</strong> ${{st.paidVia || 'webhook'}} · <strong>Anti-duplicados bloqueados:</strong> <span id="idempCount">${{idempCount}}</span></div>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+          <button type="button" class="btn-ghost" onclick="simulateWebhook('${{st.orderRef}}', this)">Probar Idempotencia (${{idempCount}})</button>
+        </div>`;
+    }}
+
+    async function simulateWebhook(orderRef, btnEl) {{
+      if (btnEl) btnEl.disabled = true;
+      try {{
+        const res = await fetch(API_BASE + '/demo/charge', {{
+          method: 'POST',
+          headers: {{ 'Content-Type': 'application/json' }},
+          body: JSON.stringify({{ action: 'simulate_webhook', orderRef }})
+        }});
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Error simulando webhook');
+        setSteps('done', 'done', 'done');
+        loadRecent();
+        renderPaidState(d.order);
+        const tickEl = document.getElementById('pollTelemetry');
+        if (tickEl) tickEl.textContent = d.message || 'Webhook conciliado ✓';
+      }} catch (e) {{
+        alert(e.message || 'Error');
+      }} finally {{
+        if (btnEl) btnEl.disabled = false;
+      }}
+    }}
         const box = document.getElementById('resultBox');
         box.className = 'qr-box';
         if (method === 'push') {{
@@ -402,6 +562,11 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
               <div><strong>orderRef:</strong> ${{data.orderRef}}</div>
               <div><strong>peyRef:</strong> ${{data.peyRef}}</div>
               <div><strong>Estado:</strong> Esperando confirmación...</div>
+            </div>
+            <div id="pollTelemetry" style="margin-top:8px;font-family:monospace;font-size:11px;color:#065F46;">Polling activo cada 3s en DynamoDB...</div>
+            <div style="margin-top:10px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+              <button type="button" class="btn-ghost" onclick="checkChargeNow('${{data.orderRef}}')">Verificar estado ahora</button>
+              <button type="button" class="btn-ghost" onclick="simulateWebhook('${{data.orderRef}}', this)">Simular Webhook pey (Demo)</button>
             </div>`;
         }} else {{
           box.innerHTML = `
@@ -411,28 +576,17 @@ def render_wordpress_demo_html(pey_mode: str, has_webhook_secret: bool) -> str:
               <div><strong>orderRef:</strong> ${{data.orderRef}}</div>
               <div><strong>peyRef:</strong> ${{data.peyRef}}</div>
               <div><strong>Estado:</strong> Esperando webhook / pago...</div>
+            </div>
+            <div id="pollTelemetry" style="margin-top:8px;font-family:monospace;font-size:11px;color:#065F46;">Polling activo cada 3s en DynamoDB...</div>
+            <div style="margin-top:10px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;">
+              <button type="button" class="btn-ghost" onclick="checkChargeNow('${{data.orderRef}}')">Verificar estado ahora</button>
+              <button type="button" class="btn-ghost" onclick="simulateWebhook('${{data.orderRef}}', this)">Simular Webhook pey (Demo)</button>
             </div>`;
         }}
+        activeOrderRef = data.orderRef;
+        pollTicks = 0;
 
-        pollTimer = setInterval(async () => {{
-          try {{
-            const stRes = await fetch(API_BASE + '/charges/' + encodeURIComponent(data.orderRef));
-            const st = await stRes.json();
-            if (st && st.status === 'PAID') {{
-              clearInterval(pollTimer);
-              setSteps('done', 'done', 'done');
-              box.className = 'paid-box';
-              box.innerHTML = `
-                <div style="font-size:18px; font-weight:800; margin-bottom:6px;">¡Pedido pagado y confirmado por CoDi®!</div>
-                <div style="font-size:13px; margin-bottom:10px;">Orden conciliada automáticamente en DynamoDB con <strong>$0.00 comisión</strong>.</div>
-                <div class="meta" style="color:#14211D;">
-                  <div><strong>orderRef:</strong> ${{st.orderRef}}</div>
-                  <div><strong>peyRef:</strong> ${{st.peyRef}}</div>
-                  <div><strong>Vía:</strong> ${{st.paidVia || 'webhook'}}</div>
-                </div>`;
-            }}
-          }} catch (_) {{}}
-        }}, 3000);
+        pollTimer = setInterval(() => checkChargeNow(data.orderRef), 3000);
       }} catch (err) {{
         setSteps('', '', '');
         errBox.textContent = err.message || 'Error inesperado';

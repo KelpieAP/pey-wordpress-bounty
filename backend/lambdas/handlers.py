@@ -131,9 +131,41 @@ def health_check(
         "peyMode": "production" if client.is_production else "sandbox",
         "hasWebhookSecret": bool(client.webhook_secret),
         "authenticated": authenticated,
+        "pluginSecretHeaderProvided": authenticated,
+        "authMode": "public-demo-plus-hmac-signed-plugin-webhooks",
+        "readyForProduction": bool(client.is_production and client.webhook_secret),
+        "dynamodbTables": ["pey-wp-codi-orders", "pey-wp-codi-webhooks", "pey-wp-codi-stores"],
         "stack": "aws-cdk-python-lambda-apigw-dynamodb",
     }
     query = event.get("queryStringParameters") or {}
+    accept = str(headers.get("Accept") or headers.get("accept") or "")
+    if (
+        "text/html" in accept
+        and str(query.get("format", "")) != "json"
+        and str(query.get("recent", "")) != "1"
+        and req_path.rstrip("/").endswith("/health")
+    ):
+        html = f"""<!doctype html>
+<html lang="es"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Salud AWS · WordPress + WooCommerce CoDi®</title></head>
+<body style="font-family:system-ui,sans-serif;background:#0f172a;color:#f8fafc;margin:0;padding:32px 16px;">
+  <main style="max-width:640px;margin:0 auto;background:#1e293b;border:1px solid #334155;border-radius:18px;padding:24px;">
+    <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#064e3b;color:#6ee7b7;font-size:11px;font-weight:700;">AWS API Gateway + Lambda Python 3.12 · OPERATIVO</div>
+    <h1 style="margin:10px 0 4px;font-size:22px;">Salud AWS · WordPress / WooCommerce Bounty</h1>
+    <p style="margin:0 0 16px;color:#94a3b8;font-size:13px;">Infraestructura desplegada con AWS CDK, DynamoDB y Standard Webhooks de pey.</p>
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;font-size:13px;margin-bottom:16px;">
+      <div style="background:#0f172a;padding:12px;border-radius:12px;border:1px solid #334155;"><div style="color:#94a3b8;font-size:11px;">Entorno pey</div><strong>{body["peyMode"]}</strong></div>
+      <div style="background:#0f172a;padding:12px;border-radius:12px;border:1px solid #334155;"><div style="color:#94a3b8;font-size:11px;">Standard Webhooks</div><strong>{"Activo (whsec_)" if body["hasWebhookSecret"] else "No configurado"}</strong></div>
+      <div style="background:#0f172a;padding:12px;border-radius:12px;border:1px solid #334155;"><div style="color:#94a3b8;font-size:11px;">Modelo de seguridad</div><strong>HMAC-SHA256 + whsec_</strong></div>
+      <div style="background:#0f172a;padding:12px;border-radius:12px;border:1px solid #334155;"><div style="color:#94a3b8;font-size:11px;">Tablas DynamoDB</div><strong>3 tablas activas</strong></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;">
+      <a href="./" style="padding:9px 14px;border-radius:999px;background:#10b981;color:#022c22;font-weight:700;font-size:12px;text-decoration:none;">← Volver a la Demo AWS</a>
+      <a href="?format=json" style="padding:9px 14px;border-radius:999px;border:1px solid #475569;color:#e2e8f0;font-weight:600;font-size:12px;text-decoration:none;">Ver JSON crudo (?format=json)</a>
+    </div>
+  </main>
+</body></html>"""
+        return _html_response(200, html)
     if str(query.get("recent", "")) == "1":
         recent: list = []
         try:
@@ -181,6 +213,72 @@ def create_charge(
             return _json_response(401, {"error": "Invalid or expired WordPress HMAC signature"})
 
         body = json.loads(raw_body)
+        if is_demo_route and body.get("action") == "simulate_webhook":
+            target_ref = str(body.get("orderRef", "")).strip()
+            if not target_ref:
+                return _json_response(400, {"error": "orderRef is required for demo webhook simulation"})
+            if orders_table is None:
+                orders_table, _, _ = _get_tables()
+            existing = orders_table.get_item(Key={"orderRef": target_ref}).get("Item")
+            if not existing:
+                return _json_response(404, {"error": "Demo order not found"})
+            if not bool(existing.get("demoMode")):
+                return _json_response(403, {"error": "Webhook simulation is strictly restricted to demo orders"})
+            now_ts = int(time.time())
+            if existing.get("status") == "PAID":
+                blocked = int(existing.get("idempotencyBlocked", 0) or 0) + 1
+                orders_table.update_item(
+                    Key={"orderRef": target_ref},
+                    UpdateExpression="SET idempotencyBlocked = :b, updatedAt = :u",
+                    ExpressionAttributeValues={":b": blocked, ":u": now_ts},
+                )
+                existing["idempotencyBlocked"] = blocked
+                return _json_response(
+                    200,
+                    {
+                        "ok": True,
+                        "idempotent": True,
+                        "message": "Webhook duplicado bloqueado por idempotencia (sin doble cobro).",
+                        "order": {
+                            "orderRef": target_ref,
+                            "peyRef": existing.get("peyRef", ""),
+                            "status": "PAID",
+                            "paidVia": existing.get("paidVia", "demo-hmac-simulation"),
+                            "webhookDeliveries": int(existing.get("webhookDeliveries", 1) or 1),
+                            "idempotencyBlocked": blocked,
+                        },
+                    },
+                )
+            orders_table.update_item(
+                Key={"orderRef": target_ref},
+                UpdateExpression="SET #s = :p, paidAt = :pa, paidVia = :pv, webhookDeliveries = :wd, idempotencyBlocked = :ib, updatedAt = :u",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={
+                    ":p": "PAID",
+                    ":pa": now_ts,
+                    ":pv": "demo-hmac-simulation",
+                    ":wd": 1,
+                    ":ib": 0,
+                    ":u": now_ts,
+                },
+            )
+            return _json_response(
+                200,
+                {
+                    "ok": True,
+                    "idempotent": False,
+                    "message": "Webhook Standard Webhooks simulado y conciliado en DynamoDB.",
+                    "order": {
+                        "orderRef": target_ref,
+                        "peyRef": existing.get("peyRef", ""),
+                        "status": "PAID",
+                        "paidVia": "demo-hmac-simulation",
+                        "webhookDeliveries": 1,
+                        "idempotencyBlocked": 0,
+                    },
+                },
+            )
+
         source = "shortcode" if body.get("source") == "shortcode" else "woocommerce"
         order_id = str(body.get("orderId", "")).strip()
         if source == "woocommerce" and not order_id:

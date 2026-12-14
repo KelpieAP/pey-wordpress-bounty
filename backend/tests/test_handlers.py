@@ -8,8 +8,10 @@ import unittest
 from pathlib import Path
 
 LAMBDAS_DIR = str(Path(__file__).resolve().parent.parent / "lambdas")
-if LAMBDAS_DIR not in sys.path:
-    sys.path.insert(0, LAMBDAS_DIR)
+LAYER_DIR = str(Path(__file__).resolve().parent.parent / "layer" / "python")
+for p in (LAMBDAS_DIR, LAYER_DIR):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 from handlers import create_charge, get_charge_status, handle_pey_webhook, health_check  # noqa: E402
 from pey_client import PeyClient, sign_wp_payload, verify_standard_webhook  # noqa: E402
@@ -27,6 +29,27 @@ class InMemoryTable:
         k = Key[self.key_name]
         item = self.rows.get(k)
         return {"Item": dict(item)} if item is not None else {}
+
+    def update_item(self, Key, UpdateExpression="", ExpressionAttributeValues=None, **_kwargs):
+        k = Key[self.key_name]
+        item = self.rows.get(k)
+        if item is None:
+            return
+        vals = ExpressionAttributeValues or {}
+        if ":p" in vals:
+            item["status"] = vals[":p"]
+        if ":pa" in vals:
+            item["paidAt"] = vals[":pa"]
+        if ":pv" in vals:
+            item["paidVia"] = vals[":pv"]
+        if ":wd" in vals:
+            item["webhookDeliveries"] = vals[":wd"]
+        if ":ib" in vals:
+            item["idempotencyBlocked"] = vals[":ib"]
+        if ":b" in vals:
+            item["idempotencyBlocked"] = vals[":b"]
+        if ":u" in vals:
+            item["updatedAt"] = vals[":u"]
 
     def find_by_pey_ref(self, pey_ref: str):
         for item in self.rows.values():
@@ -242,6 +265,50 @@ class TestWordPressBountyHandlers(unittest.TestCase):
         )
         self.assertTrue(json.loads(dup_res["body"])["duplicate"])
         self.assertEqual(len(callbacks_sent), 1)
+
+    def test_health_html_and_demo_simulate_webhook_idempotency(self):
+        html_res = health_check(
+            {"path": "/health", "headers": {"Accept": "text/html"}},
+            pey_client=self.client,
+            callback_secret=self.wp_secret,
+        )
+        self.assertEqual(html_res["statusCode"], 200)
+        self.assertIn("text/html", html_res["headers"]["Content-Type"])
+        self.assertIn("Salud AWS", html_res["body"])
+
+        # Create a demo charge and simulate webhook + duplicate idempotency
+        demo_res = create_charge(
+            {
+                "path": "/demo/charge",
+                "body": json.dumps({"orderId": "1041", "amount": 349, "paymentMethod": "qr", "demoMode": True}),
+                "headers": {},
+            },
+            orders_table=self.orders,
+            pey_client=self.client,
+            callback_secret=self.wp_secret,
+        )
+        self.assertEqual(demo_res["statusCode"], 200)
+        demo_ref = json.loads(demo_res["body"])["orderRef"]
+
+        sim1 = create_charge(
+            {"path": "/demo/charge", "body": json.dumps({"action": "simulate_webhook", "orderRef": demo_ref}), "headers": {}},
+            orders_table=self.orders,
+            pey_client=self.client,
+            callback_secret=self.wp_secret,
+        )
+        self.assertEqual(sim1["statusCode"], 200)
+        self.assertFalse(json.loads(sim1["body"])["idempotent"])
+        self.assertEqual(self.orders.rows[demo_ref]["status"], "PAID")
+
+        sim2 = create_charge(
+            {"path": "/demo/charge", "body": json.dumps({"action": "simulate_webhook", "orderRef": demo_ref}), "headers": {}},
+            orders_table=self.orders,
+            pey_client=self.client,
+            callback_secret=self.wp_secret,
+        )
+        self.assertEqual(sim2["statusCode"], 200)
+        self.assertTrue(json.loads(sim2["body"])["idempotent"])
+        self.assertEqual(self.orders.rows[demo_ref]["idempotencyBlocked"], 1)
 
 
 if __name__ == "__main__":

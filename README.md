@@ -7,6 +7,12 @@ Pasarela de pago **CoDi® ($0 comisión)** para **WordPress y WooCommerce** resp
 - **Descargar Plugin (`v1.1.0 .zip`):** https://github.com/KelpieAP/pey-wordpress-bounty/releases/download/v1.1.0/pey-codi-woocommerce.zip
 - **Health Check AWS:** https://43vg4hykh2.execute-api.us-east-1.amazonaws.com/prod/health
 
+## Para el Jurado (Verificación en 30 segundos)
+
+1. Abre la **[Demo en vivo en AWS](https://43vg4hykh2.execute-api.us-east-1.amazonaws.com/prod/)** y presiona **Pagar pedido con CoDi® ($0.01 MXN)** para invocar API Gateway + Lambda Python y generar un QR CoDi® real en `<svg>` (también puedes probar **CoDi® Push**).
+2. Observa la telemetría de polling en vivo contra DynamoDB (`GET /charges/{orderRef}`), o presiona **Simular Webhook pey (Demo)** → **Probar Idempotencia** para validar la transición `PENDING → PAID` y el bloqueo anti-duplicados.
+3. Haz clic en **Salud AWS** para inspeccionar el estado de producción, DynamoDB y Standard Webhooks (`whsec_`).
+
 ## Características principales
 
 - **100% Serverless en AWS:**
