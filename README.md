@@ -1,5 +1,7 @@
 # pey CoDi® para WordPress y WooCommerce (AWS CDK Bounty)
 
+[![CI](https://github.com/KelpieAP/pey-wordpress-bounty/actions/workflows/ci.yml/badge.svg)](https://github.com/KelpieAP/pey-wordpress-bounty/actions/workflows/ci.yml)
+
 Pasarela de pago **CoDi® ($0 comisión)** para **WordPress y WooCommerce** respaldada 100% por el stack requerido para los bounties de **pey** en Hackatón México 2026: **AWS CDK + AWS Lambda (Python 3.12) + API Gateway + DynamoDB**.
 
 - **Video Demo (YouTube):** https://youtu.be/AEXcW7Mq4J8
