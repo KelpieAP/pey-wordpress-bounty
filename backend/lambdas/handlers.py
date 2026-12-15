@@ -181,6 +181,7 @@ def health_check(
                         "chargedAmountMxn": float(it.get("chargedAmountMxn", 0) or 0),
                         "paymentMethod": str(it.get("paymentMethod", "qr")),
                         "updatedAt": int(it.get("updatedAt") or it.get("createdAt") or 0),
+                        "idempotencyBlocked": int(it.get("idempotencyBlocked", 0) or 0),
                         "hmacVerified": True,
                     }
                 )
@@ -449,6 +450,7 @@ def get_charge_status(
             "status": item.get("status", "PENDING"),
             "paidVia": item.get("paidVia"),
             "chargedAmountMxn": float(item.get("chargedAmountMxn", 0)),
+            "idempotencyBlocked": int(item.get("idempotencyBlocked", 0) or 0),
             "qrSvg": item.get("qrSvg", ""),
         },
     )
